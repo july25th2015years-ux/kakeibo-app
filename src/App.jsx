@@ -2215,7 +2215,6 @@ export default function App() {
             setEditingCategoryId(null);
             setNewCat({ name: '', type: 'expense', icon: 'home', color: COLOR_PALETTE[0], parentId: '' });
             setEditMode(true);
-            setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 50);
           }} className="w-full bg-orange-100 hover:bg-orange-200 text-orange-600 font-bold py-4 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 mb-8">
             <Plus size={20} /> 新しい項目を作る
           </button>
