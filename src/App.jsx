@@ -66,6 +66,52 @@ export const parseSafeDate = (dateStr) => {
   return new Date(y, m, d);
 };
 
+// グラフの選択・カーソル強調時にパステルカラーを濃くするヘルパー
+const darkenColor = (hex, amount = 0.16) => {
+  if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return hex;
+  const clean = hex.slice(1);
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      case b: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+  const newL = Math.max(0.35, l - amount);
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  let nr, ng, nb;
+  if (s === 0) {
+    nr = ng = nb = newL;
+  } else {
+    const q = newL < 0.5 ? newL * (1 + s) : newL + s - newL * s;
+    const p = 2 * newL - q;
+    nr = hue2rgb(p, q, h + 1 / 3);
+    ng = hue2rgb(p, q, h);
+    nb = hue2rgb(p, q, h - 1 / 3);
+  }
+  const toHex = (v) => Math.round(v * 255).toString(16).padStart(2, '0');
+  return `#${toHex(nr)}${toHex(ng)}${toHex(nb)}`;
+};
+
 // ローカルキャッシュヘルパー（モバイルでの即時表示＆オフライン耐性向上）
 const getLocalCache = (key, fallback) => {
   try {
@@ -682,6 +728,11 @@ export default function App() {
   const AssetScreen = () => {
     const [targetYear, setTargetYear] = useState(parseInt(currentYearStr, 10));
     const [inputMonth, setInputMonth] = useState(currentMonthStr);
+    const [selectedBarIndex, setSelectedBarIndex] = useState(null);
+
+    useEffect(() => {
+      setSelectedBarIndex(null);
+    }, [targetYear]);
     
     const handleAssetInputChange = (e) => {
       const rawVal = e.target.value.replace(/[^0-9]/g, '');
@@ -808,6 +859,47 @@ export default function App() {
       return Array.from(catMap.values());
     }, [assetParentCategories, assets, categories]);
 
+    // 有効なデータがある最新の月インデックスを初期選択にする
+    const latestDataBarIndex = useMemo(() => {
+      for (let i = barChartData.length - 1; i >= 0; i--) {
+        if (barChartData[i].total > 0) return i;
+      }
+      return null;
+    }, [barChartData]);
+
+    const activeBarIndex = (selectedBarIndex !== null && barChartData[selectedBarIndex]?.total > 0)
+      ? selectedBarIndex
+      : latestDataBarIndex;
+
+    const activeBarData = activeBarIndex !== null ? barChartData[activeBarIndex] : null;
+    const activeBarItems = useMemo(() => {
+      if (!activeBarData) return [];
+      return uniqueCategories
+        .map(cat => ({
+          id: cat.id,
+          name: cat.name,
+          color: cat.color,
+          value: Number(activeBarData[cat.id]) || 0
+        }))
+        .filter(item => item.value > 0);
+    }, [activeBarData, uniqueCategories]);
+
+    const handleBarInteract = (state) => {
+      if (!state) return;
+      let idx = null;
+      if (state.activeTooltipIndex !== undefined && state.activeTooltipIndex !== null) {
+        const parsed = Number(state.activeTooltipIndex);
+        if (!Number.isNaN(parsed)) idx = parsed;
+      }
+      if (idx === null && state.activeLabel) {
+        const foundIdx = barChartData.findIndex(d => d.name === state.activeLabel);
+        if (foundIdx !== -1) idx = foundIdx;
+      }
+      if (idx !== null && barChartData[idx] && barChartData[idx].total > 0) {
+        setSelectedBarIndex(idx);
+      }
+    };
+
     return (
       <div className="pb-24 pt-4 px-4 max-w-md mx-auto animate-in fade-in slide-in-from-bottom-4">
         
@@ -835,7 +927,7 @@ export default function App() {
           
           <div className="flex gap-4">
             <div className="bg-white/20 p-3 rounded-2xl flex-1 backdrop-blur-sm">
-              <p className="text-xl font-bold mb-1">先月比</p>
+              <p className="text-base font-bold mb-1">先月比</p>
               <div className="flex items-center gap-1">
                 {momDiff > 0 ? <TrendingUp size={20} className="text-green-200"/> : momDiff < 0 ? <TrendingDown size={20} className="text-rose-200"/> : null}
                 <span className="font-bold text-xl">{momDiff > 0 ? '+' : ''}{formatCurrency(momDiff)}</span>
@@ -930,14 +1022,46 @@ export default function App() {
             <button onClick={() => setTargetYear(prev => prev + 1)} className="p-2 bg-white text-orange-400 rounded-xl shadow-sm hover:bg-orange-50"><ChevronRight size={20}/></button>
           </div>
 
-          <div className="h-56 w-full">
+          <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart 
                 data={barChartData} 
-                margin={{ top: 15, right: 10, left: 0, bottom: 0 }}
+                margin={{ top: 15, right: 10, left: 0, bottom: 5 }}
+                onMouseMove={handleBarInteract}
+                onClick={handleBarInteract}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#9ca3af' }} dy={10} />
+                <XAxis
+                  dataKey="name"
+                  axisLine={false}
+                  tickLine={false}
+                  interval={0}
+                  tick={({ x, y, payload, index }) => {
+                    const isSelected = activeBarIndex === index;
+                    const hasData = barChartData[index] && barChartData[index].total > 0;
+                    return (
+                      <g
+                        transform={`translate(${x},${y})`}
+                        style={{ cursor: hasData ? 'pointer' : 'default' }}
+                        onClick={() => {
+                          if (hasData) setSelectedBarIndex(index);
+                        }}
+                      >
+                        <text
+                          x={0}
+                          y={0}
+                          dy={14}
+                          textAnchor="middle"
+                          fontSize={10}
+                          fontWeight={isSelected ? 'bold' : 'normal'}
+                          fill={isSelected ? '#f97316' : '#9ca3af'}
+                        >
+                          {payload.value}
+                        </text>
+                      </g>
+                    );
+                  }}
+                />
                 <YAxis 
                   axisLine={false} 
                   tickLine={false} 
@@ -950,62 +1074,92 @@ export default function App() {
                   domain={[0, 'auto']}
                 />
                 <Tooltip 
-                  cursor={{fill: 'transparent'}}
-                  content={({ active, payload, label }) => {
-                    if (active && payload && payload.length) {
-                      const validPayload = payload.filter(entry => (Number(entry.value) || 0) > 0);
-                      if (validPayload.length === 0) return null;
-
-                      const total = validPayload.reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
-                      const sortedPayload = [...validPayload].sort((a, b) => {
-                        const keyA = a.name || a.dataKey;
-                        const keyB = b.name || b.dataKey;
-                        const idxA = uniqueCategories.findIndex(c => c.id === keyA || c.name === keyA);
-                        const idxB = uniqueCategories.findIndex(c => c.id === keyB || c.name === keyB);
-                        return idxA - idxB;
-                      });
-                      
-                      return (
-                        <div className="bg-white p-3 rounded-xl shadow-lg border border-gray-200 text-[12px] font-bold text-gray-700 min-w-[160px]">
-                          <div className="text-gray-500 mb-2 border-b border-gray-100 pb-1 flex justify-between items-center gap-4">
-                            <span>{label}</span>
-                            <span className="text-gray-800">合計: {formatCurrency(total)}</span>
-                          </div>
-                          <div className="flex flex-col gap-2">
-                            {sortedPayload.map((entry, index) => (
-                              <div key={index} className="flex justify-between items-center gap-3">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: entry.color }}></div>
-                                  <span className="text-gray-700">{entry.name}</span>
-                                </div>
-                                <span className="text-gray-700">{formatCurrency(Number(entry.value) || 0)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <Legend 
-                  content={() => (
-                    <div className="flex flex-wrap justify-center gap-4 mt-2 text-xs font-bold text-gray-600">
-                      {uniqueCategories.map(cat => (
-                        <div key={cat.id} className="flex items-center gap-1.5">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: cat.color }}></div>
-                          <span>{cat.name}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  cursor={{ fill: 'rgba(251, 146, 60, 0.08)' }}
+                  content={() => null}
                 />
                 
-                {[...uniqueCategories].reverse().map(cat => (
-                  <Bar key={cat.id} dataKey={cat.id} stackId="a" fill={cat.color} radius={[0, 0, 0, 0]} />
-                ))}
+                {[...uniqueCategories].reverse().map(cat => {
+                  const darkFill = darkenColor(cat.color);
+                  return (
+                    <Bar
+                      key={cat.id}
+                      dataKey={cat.id}
+                      stackId="a"
+                      fill={cat.color}
+                      radius={[0, 0, 0, 0]}
+                      isAnimationActive={false}
+                      style={{ cursor: 'pointer' }}
+                      onMouseEnter={(_, index) => {
+                        if (barChartData[index] && barChartData[index].total > 0) {
+                          setSelectedBarIndex(index);
+                        }
+                      }}
+                      onClick={(_, index) => {
+                        if (barChartData[index] && barChartData[index].total > 0) {
+                          setSelectedBarIndex(index);
+                        }
+                      }}
+                    >
+                      {barChartData.map((entry, idx) => {
+                        const isHighlighted = activeBarIndex === idx;
+                        return (
+                          <Cell
+                            key={`cell-${cat.id}-${idx}`}
+                            fill={isHighlighted ? darkFill : cat.color}
+                            fillOpacity={activeBarIndex === null || isHighlighted ? 1 : 0.45}
+                          />
+                        );
+                      })}
+                    </Bar>
+                  );
+                })}
               </BarChart>
             </ResponsiveContainer>
+          </div>
+
+          {/* 凡例 */}
+          <div className="flex flex-wrap justify-center gap-4 mt-2 text-xs font-bold text-gray-600">
+            {uniqueCategories.map(cat => (
+              <div key={cat.id} className="flex items-center gap-1.5">
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: cat.color }}></div>
+                <span>{cat.name}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* 選択中の月の金額詳細枠（グラフを隠さず下に表示） */}
+          <div className="mt-4 bg-orange-50/40 border border-orange-100 rounded-2xl p-3.5">
+            {activeBarData ? (
+              <>
+                <div className="flex justify-between items-center border-b border-orange-100 pb-2 mb-2.5">
+                  <span className="text-sm font-bold text-orange-600 bg-orange-100/80 px-2.5 py-0.5 rounded-full">
+                    {`${targetYear}年 ${activeBarData.name}`}
+                  </span>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-gray-400 mr-1.5">合計:</span>
+                    <span className="text-base font-black text-gray-800">{formatCurrency(activeBarData.total)}</span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {activeBarItems.map((item) => (
+                    <div key={item.id} className="flex justify-between items-center text-sm font-bold text-gray-700">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-3 h-3 rounded-full shrink-0 shadow-sm" style={{ backgroundColor: item.color }} />
+                        <span className="truncate">{item.name}</span>
+                      </div>
+                      <span className="shrink-0 ml-3">{formatCurrency(item.value)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[10px] text-gray-400 mt-3 text-center">
+                  ※グラフの棒をタップまたはカーソルを合わせると表示月が切り替わります
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-gray-400 text-center py-2 font-bold">
+                {`${targetYear}年のデータはありません`}
+              </p>
+            )}
           </div>
         </div>
 
