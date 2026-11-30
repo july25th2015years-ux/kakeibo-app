@@ -177,6 +177,31 @@ export default function App() {
   const [workspaces, setWorkspaces] = useState([{ id: 'personal', name: '👤 マイ家計簿' }]);
   const [isWorkspaceMenuOpen, setIsWorkspaceMenuOpen] = useState(false);
 
+  // 設定タブの各セクションの開閉状態（すべて閉じた状態を初期値とし、並び替え・更新時の再描画でも閉じないよう親で保持）
+  const initialSettingsSections = {
+    sharing: false,
+    expense: false,
+    income: false,
+    asset: false,
+    csvExpense: false,
+    csvAsset: false,
+    bulkDelete: false,
+  };
+  const [openSettingsSections, setOpenSettingsSections] = useState(initialSettingsSections);
+
+  useEffect(() => {
+    if (activeTab !== 'settings') {
+      setOpenSettingsSections(initialSettingsSections);
+    }
+  }, [activeTab]);
+
+  const toggleSettingsSection = (key) => {
+    if (openSettingsSections[key] && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setOpenSettingsSections(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const getBasePath = () => {
     if (!user) return null;
     if (activeWorkspace === 'personal') {
@@ -2050,161 +2075,190 @@ export default function App() {
           <Settings size={22} className="text-orange-400"/> 設定・項目カスタマイズ
         </h2>
 
-        {/* 共有設定セクション */}
-        <div className="bg-white rounded-3xl shadow-sm p-4 border border-orange-50 mb-6 space-y-6">
-          <div>
-            <h3 className="font-bold text-gray-600 mb-3 border-b border-gray-100 pb-2 flex items-center gap-2">
+        {/* 共有設定セクション（アコーディオン） */}
+        <div className="bg-white rounded-3xl shadow-sm border border-orange-50 mb-4 overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={openSettingsSections.sharing}
+            onClick={() => toggleSettingsSection('sharing')}
+            className="w-full p-4 flex items-center justify-between text-left hover:bg-orange-50/30 active:bg-orange-50/60 transition-colors"
+          >
+            <span className="font-bold text-gray-600 flex items-center gap-2">
               <Users size={18} className="text-gray-400" /> 共有設定（家族・友達と共有）
-            </h3>
-            <p className="text-xs text-gray-500 mb-4 leading-relaxed">
-              新しい家計簿グループを作って家族や友達を招待したり、招待コードを入力してグループに参加できます。
-            </p>
+            </span>
+            <span className="flex items-center gap-1 text-xs font-bold text-gray-400 shrink-0 ml-2">
+              <span>{openSettingsSections.sharing ? '閉じる' : '開く'}</span>
+              <ChevronDown size={18} className={`transition-transform duration-200 ${openSettingsSections.sharing ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          {openSettingsSections.sharing && (
+            <div className="px-4 pb-4 pt-3 border-t border-orange-50/80 animate-in fade-in">
+              <p className="text-xs text-gray-500 mb-4 leading-relaxed">
+                新しい家計簿グループを作って家族や友達を招待したり、招待コードを入力してグループに参加できます。
+              </p>
 
-            <div className="space-y-4">
-              {/* グループ新規作成 */}
-              <div className="bg-orange-50/50 p-4 rounded-2xl border border-orange-100">
-                <label className="block text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><Plus size={14}/> 新しいグループ家計簿を作る</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="例：家族用、旅行用"
-                    value={newWorkspaceName}
-                    onChange={e => setNewWorkspaceName(e.target.value)}
-                    className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-orange-400"
-                  />
-                  <button 
-                    onClick={handleCreateGroup}
-                    disabled={!newWorkspaceName.trim()}
-                    className="bg-orange-400 hover:bg-orange-500 disabled:opacity-50 text-white font-bold px-4 rounded-xl shadow-sm transition-colors text-sm whitespace-nowrap"
-                  >
-                    作成
-                  </button>
-                </div>
-              </div>
-
-              {/* 招待コードで参加 */}
-              <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                <label className="block text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><UserPlus size={14}/> 招待コードで参加する</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="6桁のコードを入力"
-                    value={workspaceInput}
-                    onChange={e => setWorkspaceInput(e.target.value.toUpperCase())}
-                    maxLength={6}
-                    className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-gray-400 uppercase tracking-widest"
-                  />
-                  <button 
-                    onClick={handleJoinGroup}
-                    disabled={workspaceInput.trim().length < 6}
-                    className="bg-gray-700 hover:bg-gray-800 disabled:opacity-50 text-white font-bold px-4 rounded-xl shadow-sm transition-colors text-sm whitespace-nowrap"
-                  >
-                    参加
-                  </button>
-                </div>
-              </div>
-              
-              {/* 参加中のグループ一覧（招待コード確認） */}
-              {workspaces.filter(w => w.id !== 'personal').length > 0 && (
-                <div className="mt-4 pt-4 border-t border-gray-100">
-                  <label className="block text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><Key size={14}/> あなたが参加中のグループ</label>
-                  <div className="space-y-2">
-                    {workspaces.filter(w => w.id !== 'personal').map(w => (
-                      <div key={w.id} className="flex items-center justify-between bg-white border border-gray-100 rounded-xl p-3 shadow-sm">
-                        <span className="font-bold text-sm text-gray-700">{w.name}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-gray-400 font-bold">招待コード:</span>
-                          <span className="bg-gray-100 text-gray-700 font-black tracking-widest px-2 py-1 rounded-lg text-xs">{w.code}</span>
-                          <button 
-                            onClick={() => handleLeaveGroup(w.id, w.name)}
-                            className="ml-2 text-gray-300 hover:text-red-400 transition-colors p-1"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+              <div className="space-y-4">
+                {/* グループ新規作成 */}
+                <div className="bg-orange-50/50 p-4 rounded-2xl border border-orange-100">
+                  <label className="block text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><Plus size={14}/> 新しいグループ家計簿を作る</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="例：家族用、旅行用"
+                      value={newWorkspaceName}
+                      onChange={e => setNewWorkspaceName(e.target.value)}
+                      className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-orange-400"
+                    />
+                    <button 
+                      onClick={handleCreateGroup}
+                      disabled={!newWorkspaceName.trim()}
+                      className="bg-orange-400 hover:bg-orange-500 disabled:opacity-50 text-white font-bold px-4 rounded-xl shadow-sm transition-colors text-sm whitespace-nowrap"
+                    >
+                      作成
+                    </button>
                   </div>
                 </div>
-              )}
+
+                {/* 招待コードで参加 */}
+                <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
+                  <label className="block text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><UserPlus size={14}/> 招待コードで参加する</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="6桁のコードを入力"
+                      value={workspaceInput}
+                      onChange={e => setWorkspaceInput(e.target.value.toUpperCase())}
+                      maxLength={6}
+                      className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-gray-400 uppercase tracking-widest"
+                    />
+                    <button 
+                      onClick={handleJoinGroup}
+                      disabled={workspaceInput.trim().length < 6}
+                      className="bg-gray-700 hover:bg-gray-800 disabled:opacity-50 text-white font-bold px-4 rounded-xl shadow-sm transition-colors text-sm whitespace-nowrap"
+                    >
+                      参加
+                    </button>
+                  </div>
+                </div>
+                
+                {/* 参加中のグループ一覧（招待コード確認） */}
+                {workspaces.filter(w => w.id !== 'personal').length > 0 && (
+                  <div className="mt-4 pt-4 border-t border-gray-100">
+                    <label className="block text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><Key size={14}/> あなたが参加中のグループ</label>
+                    <div className="space-y-2">
+                      {workspaces.filter(w => w.id !== 'personal').map(w => (
+                        <div key={w.id} className="flex items-center justify-between bg-white border border-gray-100 rounded-xl p-3 shadow-sm">
+                          <span className="font-bold text-sm text-gray-700">{w.name}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-gray-400 font-bold">招待コード:</span>
+                            <span className="bg-gray-100 text-gray-700 font-black tracking-widest px-2 py-1 rounded-lg text-xs">{w.code}</span>
+                            <button 
+                              onClick={() => handleLeaveGroup(w.id, w.name)}
+                              className="ml-2 text-gray-300 hover:text-red-400 transition-colors p-1"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {['expense', 'income', 'asset'].map(type => {
           const typeParents = activeParentCategories.filter(c => c.type === type);
+          const isOpen = openSettingsSections[type];
           return (
-          <div key={type} className="bg-white rounded-3xl shadow-sm p-4 border border-orange-50 mb-4">
-            <h3 className="font-bold text-gray-600 mb-3 border-b border-gray-100 pb-2">
-              {type === 'expense' ? '支出の項目' : type === 'income' ? '収入の項目' : '資産の項目'}
-            </h3>
-            {!isCategoriesLoaded ? (
-              <div className="py-6 text-center text-gray-400 font-bold text-xs flex items-center justify-center gap-2">
-                <RefreshCw size={14} className="animate-spin text-orange-400" />
-                項目設定をロード中...
-              </div>
-            ) : (
-            <div className="flex flex-col gap-3">
-              {typeParents.map((parentCat, pIdx) => {
-                const Icon = ICON_MAP[parentCat.icon] || Zap;
-                const subs = getActiveSubCategories(parentCat.id);
-                
-                return (
-                  <div key={parentCat.id} className="bg-gray-50 rounded-2xl p-3 border border-gray-100 hover:border-orange-200 transition-colors">
-                    <div 
-                      className="flex items-center gap-2 mb-2 cursor-pointer"
-                      onClick={() => handleEditCategoryClick(parentCat)}
-                    >
-                      <div className="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-sm" style={{ backgroundColor: parentCat.color }}>
-                        <Icon size={14} />
-                      </div>
-                      <span className="text-sm font-bold text-gray-700 flex-1">{parentCat.name}</span>
-                      
-                      <div className="flex flex-col border-r border-gray-200 pr-2 mr-1">
-                        <button disabled={pIdx === 0} onClick={(e) => handleMoveCategory(e, parentCat, -1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30 disabled:cursor-not-allowed">
-                          <ChevronUp size={14} />
-                        </button>
-                        <button disabled={pIdx === typeParents.length - 1} onClick={(e) => handleMoveCategory(e, parentCat, 1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30 disabled:cursor-not-allowed">
-                          <ChevronDown size={14} />
-                        </button>
-                      </div>
-
-                      <button onClick={(e) => { e.stopPropagation(); handleDeleteCategory(parentCat.id); }} className="text-gray-300 hover:text-red-400 p-1">
-                        <X size={16} />
-                      </button>
-                    </div>
+          <div key={type} className="bg-white rounded-3xl shadow-sm border border-orange-50 mb-4 overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => toggleSettingsSection(type)}
+              className="w-full p-4 flex items-center justify-between text-left hover:bg-orange-50/30 active:bg-orange-50/60 transition-colors"
+            >
+              <span className="font-bold text-gray-600">
+                {type === 'expense' ? '支出の項目' : type === 'income' ? '収入の項目' : '資産の項目'}
+              </span>
+              <span className="flex items-center gap-1 text-xs font-bold text-gray-400 shrink-0 ml-2">
+                <span>{isOpen ? '閉じる' : '開く'}</span>
+                <ChevronDown size={18} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+              </span>
+            </button>
+            {isOpen && (
+              <div className="px-4 pb-4 pt-3 border-t border-orange-50/80 animate-in fade-in">
+                {!isCategoriesLoaded ? (
+                  <div className="py-6 text-center text-gray-400 font-bold text-xs flex items-center justify-center gap-2">
+                    <RefreshCw size={14} className="animate-spin text-orange-400" />
+                    項目設定をロード中...
+                  </div>
+                ) : (
+                <div className="flex flex-col gap-3">
+                  {typeParents.map((parentCat, pIdx) => {
+                    const Icon = ICON_MAP[parentCat.icon] || Zap;
+                    const subs = getActiveSubCategories(parentCat.id);
                     
-                    {/* サブカテゴリの表示 */}
-                    {subs.length > 0 && (
-                      <div className="flex flex-wrap gap-2 ml-4 pl-4 border-l-2 border-gray-200">
-                        {subs.map((subCat, sIdx) => (
-                          <div key={subCat.id} 
-                            onClick={() => handleEditCategoryClick(subCat)}
-                            className="flex items-center gap-1 bg-white px-2 py-1 rounded-full border border-gray-200 shadow-sm cursor-pointer hover:border-orange-300 transition-colors"
-                          >
-                            <CornerDownRight size={12} className="text-gray-400"/>
-                            <span className="text-[10px] font-bold text-gray-600">{subCat.name}</span>
-                            
-                            <div className="flex gap-0.5 ml-1 border-x border-gray-100 px-1">
-                              <button disabled={sIdx === 0} onClick={(e) => handleMoveCategory(e, subCat, -1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30">
-                                <ChevronLeft size={12} />
-                              </button>
-                              <button disabled={sIdx === subs.length - 1} onClick={(e) => handleMoveCategory(e, subCat, 1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30">
-                                <ChevronRight size={12} />
-                              </button>
-                            </div>
-
-                            <button onClick={(e) => { e.stopPropagation(); handleDeleteCategory(subCat.id); }} className="text-gray-300 hover:text-red-400">
-                              <X size={12} />
+                    return (
+                      <div key={parentCat.id} className="bg-gray-50 rounded-2xl p-3 border border-gray-100 hover:border-orange-200 transition-colors">
+                        <div 
+                          className="flex items-center gap-2 mb-2 cursor-pointer"
+                          onClick={() => handleEditCategoryClick(parentCat)}
+                        >
+                          <div className="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-sm" style={{ backgroundColor: parentCat.color }}>
+                            <Icon size={14} />
+                          </div>
+                          <span className="text-sm font-bold text-gray-700 flex-1">{parentCat.name}</span>
+                          
+                          <div className="flex flex-col border-r border-gray-200 pr-2 mr-1">
+                            <button disabled={pIdx === 0} onClick={(e) => handleMoveCategory(e, parentCat, -1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30 disabled:cursor-not-allowed">
+                              <ChevronUp size={14} />
+                            </button>
+                            <button disabled={pIdx === typeParents.length - 1} onClick={(e) => handleMoveCategory(e, parentCat, 1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30 disabled:cursor-not-allowed">
+                              <ChevronDown size={14} />
                             </button>
                           </div>
-                        ))}
+
+                          <button onClick={(e) => { e.stopPropagation(); handleDeleteCategory(parentCat.id); }} className="text-gray-300 hover:text-red-400 p-1">
+                            <X size={16} />
+                          </button>
+                        </div>
+                        
+                        {/* サブカテゴリの表示 */}
+                        {subs.length > 0 && (
+                          <div className="flex flex-wrap gap-2 ml-4 pl-4 border-l-2 border-gray-200">
+                            {subs.map((subCat, sIdx) => (
+                              <div key={subCat.id} 
+                                onClick={() => handleEditCategoryClick(subCat)}
+                                className="flex items-center gap-1 bg-white px-2 py-1 rounded-full border border-gray-200 shadow-sm cursor-pointer hover:border-orange-300 transition-colors"
+                              >
+                                <CornerDownRight size={12} className="text-gray-400"/>
+                                <span className="text-[10px] font-bold text-gray-600">{subCat.name}</span>
+                                
+                                <div className="flex gap-0.5 ml-1 border-x border-gray-100 px-1">
+                                  <button disabled={sIdx === 0} onClick={(e) => handleMoveCategory(e, subCat, -1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30">
+                                    <ChevronLeft size={12} />
+                                  </button>
+                                  <button disabled={sIdx === subs.length - 1} onClick={(e) => handleMoveCategory(e, subCat, 1)} className="text-gray-300 hover:text-orange-400 disabled:opacity-30">
+                                    <ChevronRight size={12} />
+                                  </button>
+                                </div>
+
+                                <button onClick={(e) => { e.stopPropagation(); handleDeleteCategory(subCat.id); }} className="text-gray-300 hover:text-red-400">
+                                  <X size={12} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+                )}
+              </div>
             )}
           </div>
           );
@@ -2298,85 +2352,128 @@ export default function App() {
           </div>
         )}
 
-        {/* データ管理セクション */}
-        <div className="bg-white rounded-3xl shadow-sm p-4 border border-orange-50 mb-8 space-y-6">
-          
-          <div>
-            <h3 className="font-bold text-gray-600 mb-3 border-b border-gray-100 pb-2 flex items-center gap-2">
+        {/* 家計簿データ (CSV)（アコーディオン） */}
+        <div className="bg-white rounded-3xl shadow-sm border border-orange-50 mb-4 overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={openSettingsSections.csvExpense}
+            onClick={() => toggleSettingsSection('csvExpense')}
+            className="w-full p-4 flex items-center justify-between text-left hover:bg-orange-50/30 active:bg-orange-50/60 transition-colors"
+          >
+            <span className="font-bold text-gray-600 flex items-center gap-2">
               <Edit3 size={18} className="text-gray-400" /> 家計簿データ (CSV)
-            </h3>
-            <div className="flex gap-3">
-              <button onClick={handleExportCSV} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
-                <Download size={18} className="text-gray-400"/> エクスポート
-              </button>
-              <button onClick={() => setImportModal({ isOpen: true, type: 'expense' })} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
-                <Upload size={18} className="text-gray-400"/> インポート
-              </button>
-            </div>
-            <p className="text-[10px] text-gray-400 mt-2 text-center">※未登録のカテゴリは設定に表示されない隠しカテゴリとして追加されます</p>
-          </div>
-
-          <div>
-            <h3 className="font-bold text-gray-600 mb-3 border-b border-gray-100 pb-2 flex items-center gap-2">
-              <Landmark size={18} className="text-gray-400" /> 資産データ (CSV)
-            </h3>
-            <div className="flex gap-3">
-              <button onClick={handleExportAssetCSV} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
-                <Download size={18} className="text-gray-400"/> エクスポート
-              </button>
-              <button onClick={() => setImportModal({ isOpen: true, type: 'asset' })} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
-                <Upload size={18} className="text-gray-400"/> インポート
-              </button>
-            </div>
-            <p className="text-[10px] text-gray-400 mt-2 text-center">※年月・カテゴリ名・金額の形式のみ対応します</p>
-          </div>
-          
-          <div className="pt-4 border-t border-gray-100 mt-6">
-            <h3 className="font-bold text-gray-600 mb-3 flex items-center gap-2">
-              <Trash2 size={18} className="text-rose-400" /> データの一括削除
-            </h3>
-            <div className="bg-rose-50/50 p-4 rounded-2xl border border-rose-100">
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">対象データ</label>
-                  <div className="flex gap-2">
-                    <button onClick={() => setBulkDeleteState({...bulkDeleteState, target: 'expense'})} className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${bulkDeleteState.target === 'expense' ? 'bg-rose-400 text-white shadow-sm' : 'bg-white text-gray-400 border border-gray-100'}`}>家計簿</button>
-                    <button onClick={() => setBulkDeleteState({...bulkDeleteState, target: 'asset'})} className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${bulkDeleteState.target === 'asset' ? 'bg-rose-400 text-white shadow-sm' : 'bg-white text-gray-400 border border-gray-100'}`}>資産</button>
-                  </div>
-                </div>
-                
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">削除する期間</label>
-                  <div className="flex gap-2 mb-2">
-                    <button onClick={() => setBulkDeleteState({...bulkDeleteState, periodType: 'month'})} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${bulkDeleteState.periodType === 'month' ? 'bg-rose-200 text-rose-700' : 'bg-white text-gray-400 border border-gray-100'}`}>月指定</button>
-                    <button onClick={() => setBulkDeleteState({...bulkDeleteState, periodType: 'year'})} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${bulkDeleteState.periodType === 'year' ? 'bg-rose-200 text-rose-700' : 'bg-white text-gray-400 border border-gray-100'}`}>年指定</button>
-                    <button onClick={() => setBulkDeleteState({...bulkDeleteState, periodType: 'all'})} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${bulkDeleteState.periodType === 'all' ? 'bg-rose-200 text-rose-700' : 'bg-white text-gray-400 border border-gray-100'}`}>すべて</button>
-                  </div>
-
-                  {bulkDeleteState.periodType !== 'all' && (
-                    <div className="flex gap-2 items-center bg-white p-2 rounded-xl border border-rose-50">
-                      <select value={bulkDeleteState.year} onChange={e => setBulkDeleteState({...bulkDeleteState, year: e.target.value})} className="flex-1 bg-transparent font-bold text-gray-700 outline-none text-center">
-                        {Array.from({length: 10}, (_, i) => new Date().getFullYear() - i + 5).map(y => <option key={y} value={y}>{y}年</option>)}
-                      </select>
-                      {bulkDeleteState.periodType === 'month' && (
-                        <>
-                          <span className="text-gray-300">/</span>
-                          <select value={bulkDeleteState.month} onChange={e => setBulkDeleteState({...bulkDeleteState, month: e.target.value})} className="flex-1 bg-transparent font-bold text-gray-700 outline-none text-center">
-                            {Array.from({length: 12}, (_, i) => String(i + 1).padStart(2, '0')).map(m => <option key={m} value={m}>{parseInt(m, 10)}月</option>)}
-                          </select>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <button onClick={handleBulkDelete} className="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 mt-2">
-                  <Trash2 size={16} /> 削除を実行する
+            </span>
+            <span className="flex items-center gap-1 text-xs font-bold text-gray-400 shrink-0 ml-2">
+              <span>{openSettingsSections.csvExpense ? '閉じる' : '開く'}</span>
+              <ChevronDown size={18} className={`transition-transform duration-200 ${openSettingsSections.csvExpense ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          {openSettingsSections.csvExpense && (
+            <div className="px-4 pb-4 pt-3 border-t border-orange-50/80 animate-in fade-in">
+              <div className="flex gap-3">
+                <button onClick={handleExportCSV} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
+                  <Download size={18} className="text-gray-400"/> エクスポート
+                </button>
+                <button onClick={() => setImportModal({ isOpen: true, type: 'expense' })} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
+                  <Upload size={18} className="text-gray-400"/> インポート
                 </button>
               </div>
+              <p className="text-[10px] text-gray-400 mt-2 text-center">※未登録のカテゴリは設定に表示されない隠しカテゴリとして追加されます</p>
             </div>
-          </div>
+          )}
+        </div>
 
+        {/* 資産データ (CSV)（アコーディオン） */}
+        <div className="bg-white rounded-3xl shadow-sm border border-orange-50 mb-4 overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={openSettingsSections.csvAsset}
+            onClick={() => toggleSettingsSection('csvAsset')}
+            className="w-full p-4 flex items-center justify-between text-left hover:bg-orange-50/30 active:bg-orange-50/60 transition-colors"
+          >
+            <span className="font-bold text-gray-600 flex items-center gap-2">
+              <Landmark size={18} className="text-gray-400" /> 資産データ (CSV)
+            </span>
+            <span className="flex items-center gap-1 text-xs font-bold text-gray-400 shrink-0 ml-2">
+              <span>{openSettingsSections.csvAsset ? '閉じる' : '開く'}</span>
+              <ChevronDown size={18} className={`transition-transform duration-200 ${openSettingsSections.csvAsset ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          {openSettingsSections.csvAsset && (
+            <div className="px-4 pb-4 pt-3 border-t border-orange-50/80 animate-in fade-in">
+              <div className="flex gap-3">
+                <button onClick={handleExportAssetCSV} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
+                  <Download size={18} className="text-gray-400"/> エクスポート
+                </button>
+                <button onClick={() => setImportModal({ isOpen: true, type: 'asset' })} className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold py-3 rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 border border-gray-200">
+                  <Upload size={18} className="text-gray-400"/> インポート
+                </button>
+              </div>
+              <p className="text-[10px] text-gray-400 mt-2 text-center">※年月・カテゴリ名・金額の形式のみ対応します</p>
+            </div>
+          )}
+        </div>
+
+        {/* データの一括削除（アコーディオン） */}
+        <div className="bg-white rounded-3xl shadow-sm border border-orange-50 mb-8 overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={openSettingsSections.bulkDelete}
+            onClick={() => toggleSettingsSection('bulkDelete')}
+            className="w-full p-4 flex items-center justify-between text-left hover:bg-rose-50/30 active:bg-rose-50/60 transition-colors"
+          >
+            <span className="font-bold text-gray-600 flex items-center gap-2">
+              <Trash2 size={18} className="text-rose-400" /> データの一括削除
+            </span>
+            <span className="flex items-center gap-1 text-xs font-bold text-gray-400 shrink-0 ml-2">
+              <span>{openSettingsSections.bulkDelete ? '閉じる' : '開く'}</span>
+              <ChevronDown size={18} className={`transition-transform duration-200 ${openSettingsSections.bulkDelete ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          {openSettingsSections.bulkDelete && (
+            <div className="px-4 pb-4 pt-3 border-t border-orange-50/80 animate-in fade-in">
+              <div className="bg-rose-50/50 p-4 rounded-2xl border border-rose-100">
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 mb-1">対象データ</label>
+                    <div className="flex gap-2">
+                      <button onClick={() => setBulkDeleteState({...bulkDeleteState, target: 'expense'})} className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${bulkDeleteState.target === 'expense' ? 'bg-rose-400 text-white shadow-sm' : 'bg-white text-gray-400 border border-gray-100'}`}>家計簿</button>
+                      <button onClick={() => setBulkDeleteState({...bulkDeleteState, target: 'asset'})} className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${bulkDeleteState.target === 'asset' ? 'bg-rose-400 text-white shadow-sm' : 'bg-white text-gray-400 border border-gray-100'}`}>資産</button>
+                    </div>
+                  </div>
+                  
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 mb-1">削除する期間</label>
+                    <div className="flex gap-2 mb-2">
+                      <button onClick={() => setBulkDeleteState({...bulkDeleteState, periodType: 'month'})} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${bulkDeleteState.periodType === 'month' ? 'bg-rose-200 text-rose-700' : 'bg-white text-gray-400 border border-gray-100'}`}>月指定</button>
+                      <button onClick={() => setBulkDeleteState({...bulkDeleteState, periodType: 'year'})} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${bulkDeleteState.periodType === 'year' ? 'bg-rose-200 text-rose-700' : 'bg-white text-gray-400 border border-gray-100'}`}>年指定</button>
+                      <button onClick={() => setBulkDeleteState({...bulkDeleteState, periodType: 'all'})} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${bulkDeleteState.periodType === 'all' ? 'bg-rose-200 text-rose-700' : 'bg-white text-gray-400 border border-gray-100'}`}>すべて</button>
+                    </div>
+
+                    {bulkDeleteState.periodType !== 'all' && (
+                      <div className="flex gap-2 items-center bg-white p-2 rounded-xl border border-rose-50">
+                        <select value={bulkDeleteState.year} onChange={e => setBulkDeleteState({...bulkDeleteState, year: e.target.value})} className="flex-1 bg-transparent font-bold text-gray-700 outline-none text-center">
+                          {Array.from({length: 10}, (_, i) => new Date().getFullYear() - i + 5).map(y => <option key={y} value={y}>{y}年</option>)}
+                        </select>
+                        {bulkDeleteState.periodType === 'month' && (
+                          <>
+                            <span className="text-gray-300">/</span>
+                            <select value={bulkDeleteState.month} onChange={e => setBulkDeleteState({...bulkDeleteState, month: e.target.value})} className="flex-1 bg-transparent font-bold text-gray-700 outline-none text-center">
+                              {Array.from({length: 12}, (_, i) => String(i + 1).padStart(2, '0')).map(m => <option key={m} value={m}>{parseInt(m, 10)}月</option>)}
+                            </select>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <button onClick={handleBulkDelete} className="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 mt-2">
+                    <Trash2 size={16} /> 削除を実行する
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* インポート説明モーダル (SettingsScreen内) */}
