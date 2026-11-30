@@ -5,3 +5,12 @@ html, body, #root {
   margin: 0;
   padding: 0;
 }
+
+/* グラフタップ時にスマホブラウザで黒いフォーカス枠線やハイライトが出るのを防止 */
+.recharts-wrapper,
+.recharts-wrapper *,
+.recharts-surface,
+.recharts-surface * {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}

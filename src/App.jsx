@@ -730,6 +730,7 @@ export default function App() {
     const [inputMonth, setInputMonth] = useState(currentMonthStr);
     const [selectedBarIndex, setSelectedBarIndex] = useState(null);
     const [isAssetInputOpen, setIsAssetInputOpen] = useState(false);
+    const barChartContainerRef = useRef(null);
 
     useEffect(() => {
       setSelectedBarIndex(null);
@@ -901,6 +902,24 @@ export default function App() {
       }
     };
 
+    // スマホでのタッチ・指スライド位置から該当月をリアルタイムに算出
+    const updateBarIndexFromClientX = (clientX) => {
+      const container = barChartContainerRef.current;
+      if (!container) return;
+      const gridEl = container.querySelector('.recharts-cartesian-grid');
+      const rect = gridEl ? gridEl.getBoundingClientRect() : container.getBoundingClientRect();
+      const left = gridEl ? rect.left : rect.left + 40;
+      const width = gridEl ? rect.width : Math.max(1, rect.width - 50);
+
+      const relX = clientX - left;
+      if (relX < 0 || relX > width) return;
+
+      const idx = Math.min(11, Math.max(0, Math.floor((relX / width) * 12)));
+      if (barChartData[idx] && barChartData[idx].total > 0) {
+        setSelectedBarIndex(idx);
+      }
+    };
+
     return (
       <div className="pb-24 pt-4 px-4 max-w-md mx-auto animate-in fade-in slide-in-from-bottom-4">
         
@@ -1043,11 +1062,25 @@ export default function App() {
             <button onClick={() => setTargetYear(prev => prev + 1)} className="p-2 bg-white text-orange-400 rounded-xl shadow-sm hover:bg-orange-50"><ChevronRight size={20}/></button>
           </div>
 
-          <div className="h-52 w-full">
+          <div
+            ref={barChartContainerRef}
+            className="h-52 w-full select-none touch-pan-y"
+            onTouchStart={(e) => {
+              if (e.touches && e.touches.length > 0) {
+                updateBarIndexFromClientX(e.touches[0].clientX);
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches && e.touches.length > 0) {
+                updateBarIndexFromClientX(e.touches[0].clientX);
+              }
+            }}
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart 
                 data={barChartData} 
                 margin={{ top: 15, right: 10, left: 0, bottom: 5 }}
+                accessibilityLayer={false}
                 onMouseMove={handleBarInteract}
                 onClick={handleBarInteract}
               >
@@ -1095,7 +1128,7 @@ export default function App() {
                   domain={[0, 'auto']}
                 />
                 <Tooltip 
-                  cursor={{ fill: 'rgba(251, 146, 60, 0.08)' }}
+                  cursor={false}
                   content={() => null}
                 />
                 
@@ -1173,7 +1206,7 @@ export default function App() {
                   ))}
                 </div>
                 <p className="text-[10px] text-gray-400 mt-3 text-center">
-                  ※グラフの棒をタップまたはカーソルを合わせると表示月が切り替わります
+                  ※グラフの棒をタップ・スライド、またはカーソルを合わせると表示月が切り替わります
                 </p>
               </>
             ) : (
