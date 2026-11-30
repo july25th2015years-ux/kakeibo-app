@@ -731,6 +731,7 @@ export default function App() {
     const [selectedBarIndex, setSelectedBarIndex] = useState(null);
     const [isAssetInputOpen, setIsAssetInputOpen] = useState(false);
     const barChartContainerRef = useRef(null);
+    const barTouchStateRef = useRef({ active: false, startX: 0, slid: false });
 
     useEffect(() => {
       setSelectedBarIndex(null);
@@ -886,37 +887,41 @@ export default function App() {
         .filter(item => item.value > 0);
     }, [activeBarData, uniqueCategories]);
 
-    const handleBarInteract = (state) => {
-      if (!state) return;
-      let idx = null;
-      if (state.activeTooltipIndex !== undefined && state.activeTooltipIndex !== null) {
-        const parsed = Number(state.activeTooltipIndex);
-        if (!Number.isNaN(parsed)) idx = parsed;
-      }
-      if (idx === null && state.activeLabel) {
-        const foundIdx = barChartData.findIndex(d => d.name === state.activeLabel);
-        if (foundIdx !== -1) idx = foundIdx;
-      }
-      if (idx !== null && barChartData[idx] && barChartData[idx].total > 0) {
-        setSelectedBarIndex(idx);
-      }
-    };
-
-    // スマホでのタッチ・指スライド位置から該当月をリアルタイムに算出
+    // タップ・スライド・マウス移動のX座標から該当月を単一ロジックで厳密に算出（二重発火・ブレ防止）
     const updateBarIndexFromClientX = (clientX) => {
       const container = barChartContainerRef.current;
       if (!container) return;
-      const gridEl = container.querySelector('.recharts-cartesian-grid');
-      const rect = gridEl ? gridEl.getBoundingClientRect() : container.getBoundingClientRect();
-      const left = gridEl ? rect.left : rect.left + 40;
-      const width = gridEl ? rect.width : Math.max(1, rect.width - 50);
 
-      const relX = clientX - left;
-      if (relX < 0 || relX > width) return;
+      const tickNodes = container.querySelectorAll('[data-bar-month-index]');
+      let nearestIdx = null;
 
-      const idx = Math.min(11, Math.max(0, Math.floor((relX / width) * 12)));
-      if (barChartData[idx] && barChartData[idx].total > 0) {
-        setSelectedBarIndex(idx);
+      if (tickNodes.length === 12) {
+        let minDist = Infinity;
+        tickNodes.forEach((node) => {
+          const rect = node.getBoundingClientRect();
+          const centerX = rect.left + rect.width / 2;
+          const dist = Math.abs(clientX - centerX);
+          if (dist < minDist) {
+            minDist = dist;
+            nearestIdx = Number(node.getAttribute('data-bar-month-index'));
+          }
+        });
+        const firstRect = tickNodes[0].getBoundingClientRect();
+        const lastRect = tickNodes[tickNodes.length - 1].getBoundingClientRect();
+        const step = Math.abs((lastRect.left + lastRect.width / 2) - (firstRect.left + firstRect.width / 2)) / 11;
+        if (minDist > step * 0.8) return;
+      } else {
+        const gridEl = container.querySelector('.recharts-cartesian-grid');
+        const rect = gridEl ? gridEl.getBoundingClientRect() : container.getBoundingClientRect();
+        const left = gridEl ? rect.left : rect.left + 40;
+        const width = gridEl ? rect.width : Math.max(1, rect.width - 50);
+        const relX = clientX - left;
+        if (relX < 0 || relX > width) return;
+        nearestIdx = Math.min(11, Math.max(0, Math.floor((relX / width) * 12)));
+      }
+
+      if (nearestIdx !== null && barChartData[nearestIdx] && barChartData[nearestIdx].total > 0) {
+        setSelectedBarIndex((prev) => (prev === nearestIdx ? prev : nearestIdx));
       }
     };
 
@@ -1064,16 +1069,29 @@ export default function App() {
 
           <div
             ref={barChartContainerRef}
-            className="h-52 w-full select-none touch-pan-y"
-            onTouchStart={(e) => {
-              if (e.touches && e.touches.length > 0) {
-                updateBarIndexFromClientX(e.touches[0].clientX);
+            className="h-52 w-full select-none touch-pan-y cursor-pointer"
+            onPointerDown={(e) => {
+              if (e.pointerType !== 'mouse') {
+                barTouchStateRef.current = { active: true, startX: e.clientX, slid: false };
+              }
+              updateBarIndexFromClientX(e.clientX);
+            }}
+            onPointerMove={(e) => {
+              if (e.pointerType === 'mouse') {
+                updateBarIndexFromClientX(e.clientX);
+              } else if (barTouchStateRef.current.active) {
+                if (!barTouchStateRef.current.slid && Math.abs(e.clientX - barTouchStateRef.current.startX) < 6) {
+                  return;
+                }
+                barTouchStateRef.current.slid = true;
+                updateBarIndexFromClientX(e.clientX);
               }
             }}
-            onTouchMove={(e) => {
-              if (e.touches && e.touches.length > 0) {
-                updateBarIndexFromClientX(e.touches[0].clientX);
-              }
+            onPointerUp={() => {
+              barTouchStateRef.current.active = false;
+            }}
+            onPointerCancel={() => {
+              barTouchStateRef.current.active = false;
             }}
           >
             <ResponsiveContainer width="100%" height="100%">
@@ -1081,8 +1099,6 @@ export default function App() {
                 data={barChartData} 
                 margin={{ top: 15, right: 10, left: 0, bottom: 5 }}
                 accessibilityLayer={false}
-                onMouseMove={handleBarInteract}
-                onClick={handleBarInteract}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
                 <XAxis
@@ -1092,16 +1108,10 @@ export default function App() {
                   interval={0}
                   tick={({ x, y, payload, index }) => {
                     const isSelected = activeBarIndex === index;
-                    const hasData = barChartData[index] && barChartData[index].total > 0;
                     return (
-                      <g
-                        transform={`translate(${x},${y})`}
-                        style={{ cursor: hasData ? 'pointer' : 'default' }}
-                        onClick={() => {
-                          if (hasData) setSelectedBarIndex(index);
-                        }}
-                      >
+                      <g transform={`translate(${x},${y})`}>
                         <text
+                          data-bar-month-index={index}
                           x={0}
                           y={0}
                           dy={14}
@@ -1127,10 +1137,6 @@ export default function App() {
                   }}
                   domain={[0, 'auto']}
                 />
-                <Tooltip 
-                  cursor={false}
-                  content={() => null}
-                />
                 
                 {[...uniqueCategories].reverse().map(cat => {
                   const darkFill = darkenColor(cat.color);
@@ -1142,17 +1148,6 @@ export default function App() {
                       fill={cat.color}
                       radius={[0, 0, 0, 0]}
                       isAnimationActive={false}
-                      style={{ cursor: 'pointer' }}
-                      onMouseEnter={(_, index) => {
-                        if (barChartData[index] && barChartData[index].total > 0) {
-                          setSelectedBarIndex(index);
-                        }
-                      }}
-                      onClick={(_, index) => {
-                        if (barChartData[index] && barChartData[index].total > 0) {
-                          setSelectedBarIndex(index);
-                        }
-                      }}
                     >
                       {barChartData.map((entry, idx) => {
                         const isHighlighted = activeBarIndex === idx;
