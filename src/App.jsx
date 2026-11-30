@@ -729,6 +729,7 @@ export default function App() {
     const [targetYear, setTargetYear] = useState(parseInt(currentYearStr, 10));
     const [inputMonth, setInputMonth] = useState(currentMonthStr);
     const [selectedBarIndex, setSelectedBarIndex] = useState(null);
+    const [isAssetInputOpen, setIsAssetInputOpen] = useState(false);
 
     useEffect(() => {
       setSelectedBarIndex(null);
@@ -936,79 +937,99 @@ export default function App() {
           </div>
         </div>
 
-        {/* 資産入力フォーム */}
-        <div className="bg-white rounded-3xl shadow-sm p-4 border border-orange-50 mb-6">
-          <h3 className="font-bold text-gray-600 mb-4 flex items-center gap-2">
-            <Edit3 size={18} className="text-orange-400"/> 各項目の残高入力
-          </h3>
-          <div className="space-y-4">
-            {displayParentCategories.map(parentCat => {
-              const PIcon = ICON_MAP[parentCat.icon] || Landmark;
-              const pAsset = currentMonthAssets.find(a => a.categoryId === parentCat.id);
-              const pVal = pAsset ? pAsset.amount : '';
-              
-              // この親に紐づくサブカテゴリ
-              const subs = getDisplaySubCategories(parentCat.id);
-
-              return (
-                <div key={parentCat.id} className="border border-gray-100 rounded-2xl p-3 bg-gray-50/50">
-                  {/* 親の入力欄 */}
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm" style={{ backgroundColor: parentCat.color }}>
-                      <PIcon size={18} />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-xs font-bold text-gray-700 mb-1">{parentCat.name}{parentCat.deleted ? <span className="text-red-400 ml-1">(削除済み)</span> : ''}</p>
-                      <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-gray-400 font-bold text-sm">¥</span>
-                        <input 
-                          key={`${inputMonth}_${parentCat.id}`}
-                          type="text" 
-                          inputMode="numeric"
-                          defaultValue={pVal ? Number(pVal).toLocaleString() : ''}
-                          placeholder="0"
-                          onChange={handleAssetInputChange}
-                          onBlur={(e) => handleSaveAsset(parentCat.id, e.target.value.replace(/[^0-9]/g, ''))}
-                          className="w-full bg-white border border-gray-100 rounded-xl py-2 pl-7 pr-3 text-sm font-bold text-gray-800 focus:ring-2 focus:ring-orange-200 outline-none" 
-                        />
-                      </div>
-                    </div>
-                  </div>
+        {/* 資産入力フォーム（アコーディオン） */}
+        <div className="bg-white rounded-3xl shadow-sm border border-orange-50 mb-6 overflow-hidden">
+          <button
+            type="button"
+            aria-expanded={isAssetInputOpen}
+            onClick={() => {
+              if (isAssetInputOpen && document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              setIsAssetInputOpen(prev => !prev);
+            }}
+            className="w-full p-4 flex items-center justify-between text-left hover:bg-orange-50/30 active:bg-orange-50/60 transition-colors"
+          >
+            <span className="font-bold text-gray-600 flex items-center gap-2">
+              <Edit3 size={18} className="text-orange-400"/> 各項目の残高入力
+            </span>
+            <span className="flex items-center gap-1 text-xs font-bold text-gray-400">
+              <span>{isAssetInputOpen ? '閉じる' : '開く'}</span>
+              <ChevronDown size={18} className={`transition-transform duration-200 ${isAssetInputOpen ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          {isAssetInputOpen && (
+            <div className="px-4 pb-4 pt-1 border-t border-orange-50/80 animate-in fade-in">
+              <div className="space-y-4 mt-3">
+                {displayParentCategories.map(parentCat => {
+                  const PIcon = ICON_MAP[parentCat.icon] || Landmark;
+                  const pAsset = currentMonthAssets.find(a => a.categoryId === parentCat.id);
+                  const pVal = pAsset ? pAsset.amount : '';
                   
-                  {/* 子の入力欄 */}
-                  {subs.length > 0 && (
-                    <div className="mt-3 ml-4 pl-4 border-l-2 border-gray-200 space-y-3">
-                      {subs.map(subCat => {
-                        const sAsset = currentMonthAssets.find(a => a.categoryId === subCat.id);
-                        const sVal = sAsset ? sAsset.amount : '';
-                        return (
-                          <div key={subCat.id} className="flex items-center gap-3">
-                            <div className="flex-1">
-                              <p className="text-xs font-bold text-gray-500 mb-1 flex items-center gap-1"><CornerDownRight size={12}/>{subCat.name}{subCat.deleted ? <span className="text-red-400 ml-1">(削除済み)</span> : ''}</p>
-                              <div className="relative">
-                                <span className="absolute left-3 top-2 text-gray-400 font-bold text-xs">¥</span>
-                                <input 
-                                  key={`${inputMonth}_${subCat.id}`}
-                                  type="text" 
-                                  inputMode="numeric"
-                                  defaultValue={sVal ? Number(sVal).toLocaleString() : ''}
-                                  placeholder="0"
-                                  onChange={handleAssetInputChange}
-                                  onBlur={(e) => handleSaveAsset(subCat.id, e.target.value.replace(/[^0-9]/g, ''))}
-                                  className="w-full bg-white border border-gray-100 rounded-lg py-1.5 pl-6 pr-2 text-xs font-bold text-gray-700 focus:ring-2 focus:ring-orange-200 outline-none" 
-                                />
-                              </div>
-                            </div>
+                  // この親に紐づくサブカテゴリ
+                  const subs = getDisplaySubCategories(parentCat.id);
+
+                  return (
+                    <div key={parentCat.id} className="border border-gray-100 rounded-2xl p-3 bg-gray-50/50">
+                      {/* 親の入力欄 */}
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm" style={{ backgroundColor: parentCat.color }}>
+                          <PIcon size={18} />
+                        </div>
+                        <div className="flex-1">
+                          <p className="text-xs font-bold text-gray-700 mb-1">{parentCat.name}{parentCat.deleted ? <span className="text-red-400 ml-1">(削除済み)</span> : ''}</p>
+                          <div className="relative">
+                            <span className="absolute left-3 top-2.5 text-gray-400 font-bold text-sm">¥</span>
+                            <input 
+                              key={`${inputMonth}_${parentCat.id}`}
+                              type="text" 
+                              inputMode="numeric"
+                              defaultValue={pVal ? Number(pVal).toLocaleString() : ''}
+                              placeholder="0"
+                              onChange={handleAssetInputChange}
+                              onBlur={(e) => handleSaveAsset(parentCat.id, e.target.value.replace(/[^0-9]/g, ''))}
+                              className="w-full bg-white border border-gray-100 rounded-xl py-2 pl-7 pr-3 text-sm font-bold text-gray-800 focus:ring-2 focus:ring-orange-200 outline-none" 
+                            />
                           </div>
-                        );
-                      })}
+                        </div>
+                      </div>
+                      
+                      {/* 子の入力欄 */}
+                      {subs.length > 0 && (
+                        <div className="mt-3 ml-4 pl-4 border-l-2 border-gray-200 space-y-3">
+                          {subs.map(subCat => {
+                            const sAsset = currentMonthAssets.find(a => a.categoryId === subCat.id);
+                            const sVal = sAsset ? sAsset.amount : '';
+                            return (
+                              <div key={subCat.id} className="flex items-center gap-3">
+                                <div className="flex-1">
+                                  <p className="text-xs font-bold text-gray-500 mb-1 flex items-center gap-1"><CornerDownRight size={12}/>{subCat.name}{subCat.deleted ? <span className="text-red-400 ml-1">(削除済み)</span> : ''}</p>
+                                  <div className="relative">
+                                    <span className="absolute left-3 top-2 text-gray-400 font-bold text-xs">¥</span>
+                                    <input 
+                                      key={`${inputMonth}_${subCat.id}`}
+                                      type="text" 
+                                      inputMode="numeric"
+                                      defaultValue={sVal ? Number(sVal).toLocaleString() : ''}
+                                      placeholder="0"
+                                      onChange={handleAssetInputChange}
+                                      onBlur={(e) => handleSaveAsset(subCat.id, e.target.value.replace(/[^0-9]/g, ''))}
+                                      className="w-full bg-white border border-gray-100 rounded-lg py-1.5 pl-6 pr-2 text-xs font-bold text-gray-700 focus:ring-2 focus:ring-orange-200 outline-none" 
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-[10px] text-gray-400 mt-4 text-center">※入力欄からカーソルを外すと自動保存されます</p>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-gray-400 mt-4 text-center">※入力欄からカーソルを外すと自動保存されます</p>
+            </div>
+          )}
         </div>
 
         {/* グラフ部分（年指定） */}
