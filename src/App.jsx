@@ -835,9 +835,9 @@ export default function App() {
           
           <div className="flex gap-4">
             <div className="bg-white/20 p-3 rounded-2xl flex-1 backdrop-blur-sm">
-              <p className="text-[10px] font-bold mb-1">先月比</p>
+              <p className="text-xl font-bold mb-1">先月比</p>
               <div className="flex items-center gap-1">
-                {momDiff > 0 ? <TrendingUp size={14} className="text-green-200"/> : momDiff < 0 ? <TrendingDown size={14} className="text-rose-200"/> : null}
+                {momDiff > 0 ? <TrendingUp size={20} className="text-green-200"/> : momDiff < 0 ? <TrendingDown size={20} className="text-rose-200"/> : null}
                 <span className="font-bold text-xl">{momDiff > 0 ? '+' : ''}{formatCurrency(momDiff)}</span>
               </div>
             </div>
