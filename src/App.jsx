@@ -1225,7 +1225,8 @@ export default function App() {
     const [targetAssetIds, setTargetAssetIds] = useState([]);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const scrollRef = useRef(null);
-    const [tooltipPos, setTooltipPos] = useState(null);
+    const [selectedBarIndex, setSelectedBarIndex] = useState(0);
+    const futureTouchRef = useRef({ active: false, startX: 0, startY: 0, moved: false });
 
     useEffect(() => {
       const docRef = doc(db, `${getBasePath()}/settings/simulation`);
@@ -1318,6 +1319,43 @@ export default function App() {
 
     const assetParents = activeParentCategories.filter(c => c.type === 'asset');
 
+    const activeFutureBarIndex = chartData.length > 0
+      ? Math.min(Math.max(0, selectedBarIndex), chartData.length - 1)
+      : null;
+    const activeFutureData = activeFutureBarIndex !== null ? chartData[activeFutureBarIndex] : null;
+
+    // タップ・マウス移動のX座標から該当年齢の棒を単一ロジックで厳密に算出
+    const updateFutureBarIndexFromClientX = (clientX) => {
+      const container = scrollRef.current;
+      if (!container || chartData.length === 0) return;
+
+      const tickNodes = container.querySelectorAll('[data-future-age-index]');
+      if (tickNodes.length === 0) return;
+
+      let nearestIdx = null;
+      let minDist = Infinity;
+      tickNodes.forEach((node) => {
+        const rect = node.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const dist = Math.abs(clientX - centerX);
+        if (dist < minDist) {
+          minDist = dist;
+          nearestIdx = Number(node.getAttribute('data-future-age-index'));
+        }
+      });
+
+      if (tickNodes.length > 1) {
+        const r0 = tickNodes[0].getBoundingClientRect();
+        const r1 = tickNodes[1].getBoundingClientRect();
+        const step = Math.abs((r1.left + r1.width / 2) - (r0.left + r0.width / 2));
+        if (step > 0 && minDist > step * 0.8) return;
+      }
+
+      if (nearestIdx !== null && chartData[nearestIdx]) {
+        setSelectedBarIndex((prev) => (prev === nearestIdx ? prev : nearestIdx));
+      }
+    };
+
     return (
       <div className="pb-24 pt-4 px-4 max-w-md mx-auto animate-in fade-in slide-in-from-bottom-4">
         
@@ -1402,73 +1440,162 @@ export default function App() {
           <h3 className="font-bold text-gray-600 mb-4 flex items-center gap-2">
             <LineChartIcon size={18} className="text-indigo-400"/> 資産推移シミュレーション
           </h3>
-          <div className="overflow-x-auto pb-4" ref={scrollRef}>
-            <div style={{ width: `${Math.max(300, (targetAge - age + 1) * 40)}px`, height: '300px' }}>
+          <div
+            className="overflow-x-auto pb-2 select-none"
+            ref={scrollRef}
+            onPointerDown={(e) => {
+              if (e.pointerType === 'mouse') {
+                updateFutureBarIndexFromClientX(e.clientX);
+              } else {
+                futureTouchRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: false };
+              }
+            }}
+            onPointerMove={(e) => {
+              if (e.pointerType === 'mouse') {
+                updateFutureBarIndexFromClientX(e.clientX);
+              } else if (futureTouchRef.current.active) {
+                const dx = Math.abs(e.clientX - futureTouchRef.current.startX);
+                const dy = Math.abs(e.clientY - futureTouchRef.current.startY);
+                if (dx > 8 || dy > 8) {
+                  futureTouchRef.current.moved = true;
+                }
+              }
+            }}
+            onPointerUp={(e) => {
+              if (e.pointerType !== 'mouse' && futureTouchRef.current.active) {
+                const wasMoved = futureTouchRef.current.moved;
+                futureTouchRef.current.active = false;
+                if (!wasMoved) {
+                  updateFutureBarIndexFromClientX(e.clientX);
+                }
+              }
+            }}
+            onPointerCancel={() => {
+              futureTouchRef.current.active = false;
+            }}
+          >
+            <div style={{ width: `${Math.max(300, (targetAge - age + 1) * 40)}px`, height: '260px' }} className="cursor-pointer">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart 
                   data={chartData} 
-                  margin={{ top: 10, right: 0, left: 0, bottom: 0 }}
-                  onMouseMove={(state) => {
-                    if (state && state.activeCoordinate && scrollRef.current) {
-                      const svgX = state.activeCoordinate.x;
-                      const scrollLeft = scrollRef.current.scrollLeft;
-                      const clientWidth = scrollRef.current.clientWidth;
-                      const screenX = svgX - scrollLeft;
-                      
-                      let tooltipX;
-                      if (screenX > clientWidth / 2) {
-                        tooltipX = svgX - 230; // 左に出す
-                      } else {
-                        tooltipX = svgX + 10; // 右に出す
-                      }
-                      setTooltipPos({ x: tooltipX, y: 10 });
-                    }
-                  }}
-                  onMouseLeave={() => setTooltipPos(null)}
+                  margin={{ top: 10, right: 0, left: 0, bottom: 5 }}
+                  accessibilityLayer={false}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                  <XAxis dataKey="age" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => `${v}歳`} axisLine={false} tickLine={false} dy={5} />
-                  <YAxis tick={false} axisLine={false} tickLine={false} width={0} />
-                  <Tooltip 
-                    cursor={{fill: '#f3f4f6'}}
-                    position={tooltipPos}
-                    content={({ active, payload, label }) => {
-                      if (active && payload && payload.length && tooltipPos) {
-                        const data = payload[0].payload;
-                        return (
-                          <div className="bg-white/95 backdrop-blur-sm p-4 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-indigo-100 text-[12px] font-bold text-gray-700 w-auto min-w-[220px]">
-                            <div className="text-gray-500 mb-3 border-b border-gray-100 pb-2 flex justify-between items-center gap-4 whitespace-nowrap">
-                              <span className="text-sm">{label}歳</span>
-                              <span className="text-indigo-600 font-black text-sm">合計: {formatCurrency(data.total)}</span>
-                            </div>
-                            <div className="flex flex-col gap-2.5">
-                              <div className="flex justify-between items-center gap-3 whitespace-nowrap">
-                                <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-rose-400 shadow-sm"></div><span className="text-gray-700 text-sm">運用益</span></div>
-                                <span className="text-rose-500 font-bold text-sm">+{formatCurrency(data.profit)}</span>
-                              </div>
-                              <div className="flex justify-between items-center gap-3 whitespace-nowrap">
-                                <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-indigo-400 shadow-sm"></div><span className="text-gray-700 text-sm">投資元本</span></div>
-                                <span className="text-gray-700 font-bold text-sm">{formatCurrency(data.principal)}</span>
-                              </div>
-                              <div className="flex justify-between items-center gap-3 whitespace-nowrap">
-                                <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-gray-300 shadow-sm"></div><span className="text-gray-700 text-sm">現金など</span></div>
-                                <span className="text-gray-700 font-bold text-sm">{formatCurrency(data.uninvested)}</span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      }
-                      return null;
+                  <XAxis
+                    dataKey="age"
+                    axisLine={false}
+                    tickLine={false}
+                    interval={0}
+                    tick={({ x, y, payload, index }) => {
+                      const isSelected = activeFutureBarIndex === index;
+                      return (
+                        <g transform={`translate(${x},${y})`}>
+                          <text
+                            data-future-age-index={index}
+                            x={0}
+                            y={0}
+                            dy={14}
+                            textAnchor="middle"
+                            fontSize={10}
+                            fontWeight={isSelected ? 'bold' : 'normal'}
+                            fill={isSelected ? '#4f46e5' : '#9ca3af'}
+                          >
+                            {`${payload.value}歳`}
+                          </text>
+                        </g>
+                      );
                     }}
                   />
-                  <Bar dataKey="uninvested" stackId="a" fill="#d1d5db" />
-                  <Bar dataKey="principal" stackId="a" fill="#818cf8" />
-                  <Bar dataKey="profit" stackId="a" fill="#fb7185" radius={[4, 4, 0, 0]} />
+                  <YAxis tick={false} axisLine={false} tickLine={false} width={0} />
+                  <Bar dataKey="uninvested" stackId="a" fill="#d1d5db" isAnimationActive={false}>
+                    {chartData.map((_, idx) => {
+                      const isHighlighted = activeFutureBarIndex === idx;
+                      return (
+                        <Cell
+                          key={`future-uninvested-${idx}`}
+                          fill={isHighlighted ? '#6b7280' : '#d1d5db'}
+                          fillOpacity={activeFutureBarIndex === null || isHighlighted ? 1 : 0.45}
+                        />
+                      );
+                    })}
+                  </Bar>
+                  <Bar dataKey="principal" stackId="a" fill="#818cf8" isAnimationActive={false}>
+                    {chartData.map((_, idx) => {
+                      const isHighlighted = activeFutureBarIndex === idx;
+                      return (
+                        <Cell
+                          key={`future-principal-${idx}`}
+                          fill={isHighlighted ? '#4f46e5' : '#818cf8'}
+                          fillOpacity={activeFutureBarIndex === null || isHighlighted ? 1 : 0.45}
+                        />
+                      );
+                    })}
+                  </Bar>
+                  <Bar dataKey="profit" stackId="a" fill="#fb7185" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                    {chartData.map((_, idx) => {
+                      const isHighlighted = activeFutureBarIndex === idx;
+                      return (
+                        <Cell
+                          key={`future-profit-${idx}`}
+                          fill={isHighlighted ? '#e11d48' : '#fb7185'}
+                          fillOpacity={activeFutureBarIndex === null || isHighlighted ? 1 : 0.45}
+                        />
+                      );
+                    })}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
-          <p className="text-center text-[10px] text-gray-400 mt-2">※グラフを横にスクロールできます</p>
+          <p className="text-center text-[10px] text-gray-400 mt-1">※グラフを横にスクロールできます</p>
+
+          {/* 選択中の年齢の金額詳細枠（グラフを隠さず下に表示） */}
+          <div className="mt-4 bg-indigo-50/40 border border-indigo-100 rounded-2xl p-3.5">
+            {activeFutureData ? (
+              <>
+                <div className="flex justify-between items-center border-b border-indigo-100 pb-2 mb-2.5">
+                  <span className="text-sm font-bold text-indigo-600 bg-indigo-100/80 px-2.5 py-0.5 rounded-full">
+                    {`${activeFutureData.age}歳`}
+                  </span>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-gray-400 mr-1.5">合計:</span>
+                    <span className="text-base font-black text-indigo-600">{formatCurrency(activeFutureData.total)}</span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between items-center text-sm font-bold">
+                    <div className="flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full bg-rose-400 shrink-0 shadow-sm" />
+                      <span className="text-gray-700">運用益</span>
+                    </div>
+                    <span className="text-rose-500">+{formatCurrency(activeFutureData.profit)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-sm font-bold">
+                    <div className="flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full bg-indigo-400 shrink-0 shadow-sm" />
+                      <span className="text-gray-700">投資元本</span>
+                    </div>
+                    <span className="text-gray-700">{formatCurrency(activeFutureData.principal)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-sm font-bold">
+                    <div className="flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full bg-gray-300 shrink-0 shadow-sm" />
+                      <span className="text-gray-700">現金など</span>
+                    </div>
+                    <span className="text-gray-700">{formatCurrency(activeFutureData.uninvested)}</span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-gray-400 mt-3 text-center">
+                  ※グラフの棒をタップまたはカーソルを合わせると表示年齢が切り替わります
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-gray-400 text-center py-2 font-bold">
+                シミュレーションデータがありません
+              </p>
+            )}
+          </div>
         </div>
 
       </div>
